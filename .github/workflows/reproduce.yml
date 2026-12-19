@@ -1,0 +1,95 @@
+name: reproduce-reactos-setupapi-addservice-stale-error
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          sudo modprobe kvm || true
+          sudo modprobe kvm_intel || sudo modprobe kvm_amd || true
+          sudo chmod 0666 /dev/kvm || true
+          if [ ! -c /dev/kvm ] || [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "::error::/dev/kvm is not available on this runner"
+            ls -l /dev/kvm || true
+            exit 1
+          fi
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang lld llvm libarchive-tools genisoimage mtools dosfstools \
+            qemu-system-x86 qemu-utils
+      - name: Download ReactOS nightly
+        run: |
+          set -euo pipefail
+          curl --fail --location --output reactos.7z \
+            https://iso.reactos.org/bootcd/reactos-bootcd-0.4.17-dev-1443-ga9f9b6b-x64-msvc-win-dbg.7z
+          echo "40fb3edf4d69ee9723c1faab3bb288a98367a77f8a73076966a086646c0871c7  reactos.7z" | sha256sum --check --strict
+          mkdir -p work
+          bsdtar -xf reactos.7z -C work
+          mv work/*.iso boot.iso
+      - name: Build probe
+        run: |
+          set -euo pipefail
+          llvm-dlltool -m i386:x86-64 -k -d probe/setupapi.def -l setupapi.lib
+          llvm-dlltool -m i386:x86-64 -k -d probe/kernel32.def -l kernel32.lib
+          clang --target=x86_64-pc-windows-msvc -ffreestanding -fno-stack-protector -c probe/probe.c -o probe.obj
+          lld-link /entry:main /subsystem:console /nodefaultlib probe.obj setupapi.lib kernel32.lib /out:first-logon/PROBE.EXE
+          cp probe/t.inf first-logon/T.INF
+          sed -i 's/$/\r/' first-logon/MVMSETUP.CMD first-logon/T.INF
+      - name: Prepare boot media
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_iso.py boot.iso
+          genisoimage -quiet -o first-logon.iso -V MVMSETUP -iso-level 1 first-logon
+          truncate -s 16M result.img
+          mkfs.vfat -F 16 -n RESULT result.img
+          qemu-img create -f qcow2 disk.qcow2 4G
+      - name: Boot ReactOS and run probe
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 900 qemu-system-x86_64 \
+            -machine pc \
+            -accel kvm -cpu host \
+            -smp 1 -m 2048 \
+            -drive file=disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
+            -drive file=result.img,format=raw,if=ide,index=1,media=disk \
+            -drive file=boot.iso,format=raw,if=ide,index=2,media=cdrom \
+            -drive file=first-logon.iso,format=raw,if=ide,index=3,media=cdrom \
+            -boot order=cd,menu=off \
+            -display none -vga std -nic none \
+            > qemu.log 2>&1
+          qemu_status=$?
+          set -e
+          echo "qemu exit status: $qemu_status"
+          if ! mcopy -i result.img ::RESULT.TXT result.txt; then
+            echo "::error::the guest did not write RESULT.TXT to the result disk"
+            tail -n 100 qemu.log || true
+            exit 1
+          fi
+          tr -d '\r' < result.txt > result-unix.txt
+          cat result-unix.txt
+      - name: Assert SetupInstallServicesFromInfSectionExW leaves ERROR_SUCCESS for AddService=,2
+        run: |
+          set -euo pipefail
+          echo "Expected Windows-compatible result:"
+          echo "  install Test.Services=1 err=0"
+          if grep --quiet --fixed-strings 'install Test.Services=1 err=0' result-unix.txt; then
+            echo "PASS: AddService=,2 returned success and left ERROR_SUCCESS"
+            exit 0
+          fi
+          echo "::error::AddService=,2 did not leave ERROR_SUCCESS; observed:"
+          cat result-unix.txt
+          exit 1

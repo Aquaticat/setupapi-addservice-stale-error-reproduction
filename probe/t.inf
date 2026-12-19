@@ -1,0 +1,21 @@
+[Version]
+Signature="$Chicago$"
+[Test.Services]
+AddService=,2
+[Spaced.Services]
+AddService = ,2
+[Empty.Services]
+[Missing.Services]
+[Trailing.Services]
+AddService=,2,
+[BadFlags.Services]
+AddService=,abc
+[Hex.Services]
+AddService=,0x2
+[Good.Services]
+AddService=Winetest,,Winetest.Service
+[Winetest.Service]
+ServiceType=1
+StartType=4
+ErrorControl=1
+ServiceBinary=%12%\winetest.sys
