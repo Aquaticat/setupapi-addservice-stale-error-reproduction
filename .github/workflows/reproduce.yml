@@ -55,12 +55,12 @@ jobs:
           genisoimage -quiet -o first-logon.iso -V MVMSETUP -iso-level 1 first-logon
           truncate -s 16M result.img
           mkfs.vfat -F 16 -n RESULT result.img
-          qemu-img create -f qcow2 disk.qcow2 4G
+          qemu-img create -f qcow2 disk.qcow2 20G
       - name: Boot ReactOS and run probe
         run: |
           set -euo pipefail
           set +e
-          timeout 900 qemu-system-x86_64 \
+          timeout 600 qemu-system-x86_64 \
             -machine pc \
             -accel kvm -cpu host \
             -smp 1 -m 2048 \
@@ -70,7 +70,27 @@ jobs:
             -drive file=first-logon.iso,format=raw,if=ide,index=3,media=cdrom \
             -boot order=cd,menu=off \
             -display none -vga std -nic none \
-            > qemu.log 2>&1
+            -usb -device usb-tablet \
+            -qmp unix:qemu-qmp.sock,server,nowait \
+            > qemu.log 2>&1 &
+          qemu_pid=$!
+          for i in $(seq 1 30); do
+            sleep 20
+            echo "elapsed poll $i at $(date -u +%H:%M:%S)"
+            python3 scripts/qmp_screendump.py qemu-qmp.sock "shot-$i.ppm" || true
+            if mcopy -i result.img ::RESULT.TXT result.txt 2>/dev/null; then
+              echo "result written by guest"
+            fi
+            if ! kill -0 $qemu_pid 2>/dev/null; then
+              echo "qemu exited"
+              break
+            fi
+          done
+          if kill -0 $qemu_pid 2>/dev/null; then
+            echo "stopping qemu"
+            kill $qemu_pid
+          fi
+          wait $qemu_pid
           qemu_status=$?
           set -e
           echo "qemu exit status: $qemu_status"
@@ -81,6 +101,15 @@ jobs:
           fi
           tr -d '\r' < result.txt > result-unix.txt
           cat result-unix.txt
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-diagnostics
+          path: |
+            qemu.log
+            shot-*.ppm
+            result.txt
       - name: Assert SetupInstallServicesFromInfSectionExW leaves ERROR_SUCCESS for AddService=,2
         run: |
           set -euo pipefail
