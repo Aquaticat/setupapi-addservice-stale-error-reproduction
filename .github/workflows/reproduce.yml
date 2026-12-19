@@ -70,6 +70,7 @@ jobs:
             -drive file=first-logon.iso,format=raw,if=ide,index=3,media=cdrom \
             -boot order=cd,menu=off \
             -display none -vga std -nic none \
+            -serial none -parallel none \
             -usb -device usb-tablet \
             -qmp unix:qemu-qmp.sock,server,nowait \
             > qemu.log 2>&1 &
