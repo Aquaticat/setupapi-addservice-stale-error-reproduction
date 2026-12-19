@@ -62,7 +62,7 @@ jobs:
           set +e
           timeout 480 qemu-system-x86_64 \
             -machine pc \
-            -accel kvm -cpu qemu64 \
+            -accel kvm -cpu qemu64,-svm,-vmx \
             -smp 1 -m 2048 \
             -drive file=disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
             -fda result.img \
