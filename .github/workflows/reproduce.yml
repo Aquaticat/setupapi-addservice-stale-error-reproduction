@@ -53,8 +53,8 @@ jobs:
           set -euo pipefail
           python3 scripts/prepare_iso.py boot.iso
           genisoimage -quiet -o first-logon.iso -V MVMSETUP -iso-level 1 first-logon
-          truncate -s 16M result.img
-          mkfs.vfat -F 16 -n RESULT result.img
+          truncate -s 1440K result.img
+          mkfs.vfat -F 12 -n RESULT result.img
           qemu-img create -f qcow2 disk.qcow2 20G
       - name: Boot ReactOS and run probe
         run: |
@@ -65,7 +65,7 @@ jobs:
             -accel kvm -cpu qemu64 \
             -smp 1 -m 2048 \
             -drive file=disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
-            -drive file=result.img,format=raw,if=ide,index=1,media=disk \
+            -fda result.img \
             -drive file=boot.iso,format=raw,if=ide,index=2,media=cdrom \
             -drive file=first-logon.iso,format=raw,if=ide,index=3,media=cdrom \
             -boot order=cd,menu=off \
