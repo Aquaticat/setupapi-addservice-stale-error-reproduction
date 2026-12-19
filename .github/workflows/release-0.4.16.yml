@@ -41,8 +41,8 @@ jobs:
       - name: Build i386 probe
         run: |
           set -euo pipefail
-          llvm-dlltool -m i386 -d probe/setupapi-32.def -l setupapi.lib
-          llvm-dlltool -m i386 -d probe/kernel32-32.def -l kernel32.lib
+          llvm-dlltool -m i386 -k -d probe/setupapi-32.def -l setupapi.lib
+          llvm-dlltool -m i386 -k -d probe/kernel32-32.def -l kernel32.lib
           clang --target=i686-pc-windows-msvc -ffreestanding -fno-stack-protector -c probe/probe.c -o probe.obj
           lld-link /machine:x86 /entry:main /subsystem:console /nodefaultlib probe.obj setupapi.lib kernel32.lib /out:first-logon/PROBE.EXE
           cp probe/t.inf first-logon/T.INF
