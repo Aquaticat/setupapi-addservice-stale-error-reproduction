@@ -60,9 +60,9 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          timeout 600 qemu-system-x86_64 \
+          timeout 480 qemu-system-x86_64 \
             -machine pc \
-            -accel kvm -cpu host \
+            -accel kvm -cpu qemu64 \
             -smp 1 -m 2048 \
             -drive file=disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
             -drive file=result.img,format=raw,if=ide,index=1,media=disk \
@@ -74,7 +74,7 @@ jobs:
             -qmp unix:qemu-qmp.sock,server,nowait \
             > qemu.log 2>&1 &
           qemu_pid=$!
-          for i in $(seq 1 30); do
+          for i in $(seq 1 24); do
             sleep 20
             echo "elapsed poll $i at $(date -u +%H:%M:%S)"
             python3 scripts/qmp_screendump.py qemu-qmp.sock "shot-$i.ppm" || true
