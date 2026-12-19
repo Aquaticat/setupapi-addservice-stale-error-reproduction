@@ -12,6 +12,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Log runner CPU and loaded KVM module
+        run: |
+          lscpu
+          lsmod | grep -E '^kvm(_intel|_amd)?\b' || true
       - name: Enable KVM
         run: |
           set -euo pipefail

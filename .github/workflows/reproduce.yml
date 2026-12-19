@@ -10,20 +10,13 @@ permissions:
 jobs:
   reproduce:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Enable KVM
+      - name: Log runner CPU and loaded KVM module
         run: |
-          set -euo pipefail
-          sudo modprobe kvm || true
-          sudo modprobe kvm_intel || sudo modprobe kvm_amd || true
-          sudo chmod 0666 /dev/kvm || true
-          if [ ! -c /dev/kvm ] || [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
-            echo "::error::/dev/kvm is not available on this runner"
-            ls -l /dev/kvm || true
-            exit 1
-          fi
+          lscpu
+          lsmod | grep -E '^kvm(_intel|_amd)?\b' || true
       - name: Install tools
         run: |
           sudo apt-get update
@@ -60,9 +53,9 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          timeout 480 qemu-system-x86_64 \
-            -machine pc \
-            -accel kvm -cpu Nehalem \
+          timeout 900 qemu-system-x86_64 \
+            -machine pc,accel=tcg \
+            -cpu Nehalem \
             -smp 1 -m 2048 \
             -drive file=disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
             -fda result.img \
@@ -75,7 +68,7 @@ jobs:
             -qmp unix:qemu-qmp.sock,server,nowait \
             > qemu.log 2>&1 &
           qemu_pid=$!
-          for i in $(seq 1 24); do
+          for i in $(seq 1 45); do
             sleep 20
             echo "elapsed poll $i at $(date -u +%H:%M:%S)"
             python3 scripts/qmp_screendump.py qemu-qmp.sock "shot-$i.ppm" || true

@@ -6,10 +6,15 @@ nightly build `0.4.17-dev-1443-ga9f9b6b`
 
 The GitHub Actions workflow downloads the pinned boot CD archive and verifies
 its SHA-256, patches the boot menu and unattended answer file, installs
-ReactOS into a QEMU disk with KVM, runs a small PE probe in the installed
+ReactOS into a QEMU disk with TCG, runs a small PE probe in the installed
 guest, and asserts that `SetupInstallServicesFromInfSectionExW` returns
 success with `GetLastError() == ERROR_SUCCESS` for an INF `.Services` section
 containing the Windows NULL-driver line `AddService=,2`.
+
+The x64 nightly workflow uses QEMU TCG to avoid an unrelated `ntoskrnl.exe`
+assertion seen on nested AMD KVM GitHub runners; the 0.4.16 i386 release
+workflow stays on KVM because that stop is a debug build's assertion and no
+release run has hit it.
 
 On the pinned build the assertion fails: the call returns `1` while
 `GetLastError()` is `87` (`ERROR_INVALID_PARAMETER`).
