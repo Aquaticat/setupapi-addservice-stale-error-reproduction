@@ -29,7 +29,9 @@ of the accompanying troubleshooting repository.
   into `C:\mvm`, runs the probe, and copies its output to the result disk.
 - `scripts/prepare_iso.py`: patches the downloaded boot CD in place so setup
   runs unattended and the first logon starts `MVMSETUP.CMD`.
-- `.github/workflows/reproduce.yml`: the clean-runner reproduction.
+- `.github/workflows/reproduce.yml`: the clean-runner reproduction of nightly build 0.4.17-dev-1443-ga9f9b6b.
+- `.github/workflows/release-0.4.16.yml`: the clean-runner reproduction of release 0.4.16 (i386).
+- `probe/setupapi-32.def`, `probe/kernel32-32.def`: import definitions for the i386 probe build.
 
 ## Running
 

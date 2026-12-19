@@ -51,7 +51,14 @@ DefaultThemesOff = yes
 
 
 def read_member(iso_path: pathlib.Path, member: str) -> bytes:
-    return subprocess.check_output(["bsdtar", "-xOf", str(iso_path), member])
+    result = subprocess.run(
+        ["bsdtar", "-xOf", str(iso_path), member],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise FileNotFoundError(member)
+    return result.stdout
 
 
 def padded(length: int, text: str, what: str) -> bytes:
@@ -74,9 +81,19 @@ def only_offset(iso: bytes, original: bytes, what: str) -> int:
 def main() -> None:
     iso_path = pathlib.Path(sys.argv[1])
     iso = iso_path.read_bytes()
+    unattend_member = None
+    for candidate in ("amd64/unattend.inf", "i386/unattend.inf"):
+        try:
+            read_member(iso_path, candidate)
+        except FileNotFoundError:
+            continue
+        unattend_member = candidate
+        break
+    if unattend_member is None:
+        raise SystemExit("neither amd64/unattend.inf nor i386/unattend.inf was found in the ISO")
     replacements = [
         ("freeldr.ini", LOADER_MENU),
-        ("amd64/unattend.inf", UNATTEND),
+        (unattend_member, UNATTEND),
     ]
     with iso_path.open("r+b") as handle:
         for member, text in replacements:

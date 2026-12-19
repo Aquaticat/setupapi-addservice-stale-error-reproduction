@@ -1,0 +1,10 @@
+LIBRARY setupapi.dll
+EXPORTS
+SetupOpenInfFileW@16
+SetupInstallServicesFromInfSectionExW@28
+SetupFindFirstLineW@16
+SetupGetStringFieldW@20
+SetupGetIntField@12
+SetupGetFieldCount@4
+SetupDiGetActualSectionToInstallW@24
+SetupCloseInfFile@4

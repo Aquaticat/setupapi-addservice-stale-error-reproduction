@@ -1,0 +1,124 @@
+name: reproduce-reactos-0.4.16-setupapi-addservice-stale-error
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          sudo modprobe kvm || true
+          sudo modprobe kvm_intel || sudo modprobe kvm_amd || true
+          sudo chmod 0666 /dev/kvm || true
+          if [ ! -c /dev/kvm ] || [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "::error::/dev/kvm is not available on this runner"
+            ls -l /dev/kvm || true
+            exit 1
+          fi
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang lld llvm libarchive-tools genisoimage mtools dosfstools \
+            qemu-system-x86 qemu-utils
+      - name: Download ReactOS 0.4.16 release
+        run: |
+          set -euo pipefail
+          curl --fail --location --output reactos-release.zip \
+            https://github.com/reactos/reactos/releases/download/0.4.16-release/ReactOS-0.4.16-i386.zip
+          echo "e5851510cf5b79ef51a76b8155dd5ef7faca1155f44d0a1d41c35b77ece4ce2a  reactos-release.zip" | sha256sum --check --strict
+          mkdir -p work
+          unzip -q reactos-release.zip -d work
+          mv work/ReactOS-0.4.16-i386.iso boot.iso
+      - name: Build i386 probe
+        run: |
+          set -euo pipefail
+          llvm-dlltool -m i386 -d probe/setupapi-32.def -l setupapi.lib
+          llvm-dlltool -m i386 -d probe/kernel32-32.def -l kernel32.lib
+          clang --target=i686-pc-windows-msvc -ffreestanding -fno-stack-protector -c probe/probe.c -o probe.obj
+          lld-link /machine:x86 /entry:main /subsystem:console /nodefaultlib probe.obj setupapi.lib kernel32.lib /out:first-logon/PROBE.EXE
+          cp probe/t.inf first-logon/T.INF
+          sed -i 's/$/\r/' first-logon/MVMSETUP.CMD first-logon/T.INF
+      - name: Prepare boot media
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_iso.py boot.iso
+          genisoimage -quiet -o first-logon.iso -V MVMSETUP -iso-level 1 first-logon
+          truncate -s 1440K result.img
+          mkfs.vfat -F 12 -n RESULT result.img
+          qemu-img create -f qcow2 disk.qcow2 20G
+      - name: Boot ReactOS 0.4.16 and run probe
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 480 qemu-system-x86_64 \
+            -machine pc \
+            -accel kvm -cpu Nehalem \
+            -smp 1 -m 2048 \
+            -drive file=disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
+            -fda result.img \
+            -drive file=boot.iso,format=raw,if=ide,index=2,media=cdrom \
+            -drive file=first-logon.iso,format=raw,if=ide,index=3,media=cdrom \
+            -boot order=cd,menu=off \
+            -display none -vga std -nic none \
+            -serial none -parallel none \
+            -usb -device usb-tablet \
+            -qmp unix:qemu-qmp.sock,server,nowait \
+            > qemu.log 2>&1 &
+          qemu_pid=$!
+          for i in $(seq 1 24); do
+            sleep 20
+            echo "elapsed poll $i at $(date -u +%H:%M:%S)"
+            python3 scripts/qmp_screendump.py qemu-qmp.sock "shot-$i.ppm" || true
+            if mcopy -i result.img ::RESULT.TXT result.txt 2>/dev/null; then
+              echo "result written by guest"
+            fi
+            if ! kill -0 $qemu_pid 2>/dev/null; then
+              echo "qemu exited"
+              break
+            fi
+          done
+          if kill -0 $qemu_pid 2>/dev/null; then
+            echo "stopping qemu"
+            kill $qemu_pid
+          fi
+          wait $qemu_pid
+          qemu_status=$?
+          set -e
+          echo "qemu exit status: $qemu_status"
+          if ! mcopy -i result.img ::RESULT.TXT result.txt; then
+            echo "::error::the guest did not write RESULT.TXT to the result disk"
+            tail -n 100 qemu.log || true
+            exit 1
+          fi
+          tr -d '\r' < result.txt > result-unix.txt
+          cat result-unix.txt
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-diagnostics
+          path: |
+            qemu.log
+            shot-*.ppm
+            result.txt
+      - name: Assert SetupInstallServicesFromInfSectionExW leaves ERROR_SUCCESS for AddService=,2
+        run: |
+          set -euo pipefail
+          echo "Expected Windows-compatible result:"
+          echo "  install Test.Services=1 err=0"
+          if grep --quiet --fixed-strings 'install Test.Services=1 err=0' result-unix.txt; then
+            echo "PASS: AddService=,2 returned success and left ERROR_SUCCESS"
+            exit 0
+          fi
+          echo "::error::AddService=,2 did not leave ERROR_SUCCESS; observed:"
+          cat result-unix.txt
+          exit 1
